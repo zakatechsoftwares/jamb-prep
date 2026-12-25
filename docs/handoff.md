@@ -31,7 +31,7 @@ the repo owner confirms them.
 
 | ID  | Task                                     | Owner  | Reviewer | Depends on                   | Status  |
 | --- | ---------------------------------------- | ------ | -------- | ---------------------------- | ------- |
-| T1  | Two small fixes                          | Codex  | Claude   | none                         | todo    |
+| T1  | Two small fixes                          | Codex  | Claude   | none                         | doing   |
 | T2  | Full syllabus as data                    | Codex  | Claude   | official syllabus from owner | blocked |
 | T3  | Real Mock exam from downloaded questions | Claude | Codex    | none                         | todo    |
 | T4  | Post-mock review screen                  | Codex  | Claude   | T3                           | todo    |
@@ -94,5 +94,7 @@ the server and make webhooks idempotent.
 
 Template: `date, agent, task: changed / tested / unfinished / needs`
 
+- 2026-12-25, Codex, T1: claimed on `codex/T1-admin-fixes`. Docs only, no tests run.
+  Both fixes await owner approval of the plan.
 - 2026-12-25, Claude, setup: added this board and `AGENTS.md`. No app code
   changed.
