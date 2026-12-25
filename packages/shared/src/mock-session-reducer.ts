@@ -108,3 +108,20 @@ export function applyMockSessionEvent(
     }
   }
 }
+
+export interface MockProgressCounts {
+  answered: number;
+  unanswered: number;
+  flagged: number;
+}
+
+/** What the candidate is told before confirming a manual submit. */
+export function countMockProgress(state: MockSessionState): MockProgressCounts {
+  const entries = state.itemIds.map((itemId) => state.progress[itemId]!);
+  const answered = entries.filter((entry) => entry.answered).length;
+  return {
+    answered,
+    unanswered: entries.length - answered,
+    flagged: entries.filter((entry) => entry.flagged).length,
+  };
+}

@@ -148,4 +148,51 @@ describe.runIf(hasDatabase)('exam-config-repository', () => {
       await expect(loadExamConfigForUser(newUserId, client)).rejects.toThrow(/slot_count|requires exactly/);
     });
   });
+
+  it('resolves against a named config, so an exam sat under an older one keeps its own marks', async () => {
+    await withWorld(async ({ client, world, loadExamConfigForUser }) => {
+      await client.query(`UPDATE exam_configs SET is_active = false`);
+      const resolved = await loadExamConfigForUser(world.userId, client, world.examConfigId);
+      expect(resolved.examConfigId).toBe(world.examConfigId);
+      await expect(loadExamConfigForUser(world.userId, client)).rejects.toThrow();
+    });
+  });
+
+  describe('loadMockBlueprintForUser', () => {
+    it('returns duration, marks and named subjects, compulsory first then by name', async () => {
+      const { loadMockBlueprintForUser } = await import('./exam-config-repository');
+      await withWorld(async ({ client, world }) => {
+        const result = await loadMockBlueprintForUser(world.userId, client);
+        expect(result?.subjectCombinationId).toEqual(expect.any(Number));
+        expect(result?.blueprint).toMatchObject({
+          examConfigId: world.examConfigId,
+          totalDurationMinutes: 120,
+          totalMarks: 400,
+        });
+        expect(
+          result?.blueprint.subjects.map((s) => [s.subjectName, s.itemsPerSubject, s.marksPerSubject]),
+        ).toEqual([
+          ['Use of English', 60, 100],
+          ['Biology', 40, 100],
+          ['Chemistry', 40, 100],
+          ['Physics', 40, 100],
+        ]);
+      });
+    });
+
+    it('returns null before a course is chosen, or when no exam config is active', async () => {
+      const { loadMockBlueprintForUser } = await import('./exam-config-repository');
+      await withWorld(async ({ client, world }) => {
+        const newUserId = (
+          await client.query<{ id: number }>(
+            `INSERT INTO users (full_name, phone, exam_year) VALUES ('New', '__new__', 2026) RETURNING id`,
+          )
+        ).rows[0]!.id;
+        expect(await loadMockBlueprintForUser(newUserId, client)).toBeNull();
+
+        await client.query(`UPDATE exam_configs SET is_active = false`);
+        expect(await loadMockBlueprintForUser(world.userId, client)).toBeNull();
+      });
+    });
+  });
 });

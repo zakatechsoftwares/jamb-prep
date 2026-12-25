@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { SubjectCombinationOption } from '@jamb/shared';
+import { downloadAvailablePacks } from '../lib/content-sync';
 import { loadLocalCandidate, saveLocalSubjectCombination } from '../lib/database';
 import {
   listSubjectCombinations,
@@ -50,6 +51,8 @@ export default function ChooseCourseScreen() {
     try {
       await selectSubjectCombination(candidate.token, { subjectCombinationId: combination.id });
       await saveLocalSubjectCombination(combination.id, combination.courseName);
+      // Fetches this course's exam format while the candidate is still online.
+      void downloadAvailablePacks();
       router.replace('/');
     } catch {
       setError('Could not reach the server. Check your connection and try again.');

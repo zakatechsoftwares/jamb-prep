@@ -140,6 +140,12 @@ describe.runIf(hasDatabase)('content-pack-repository', () => {
         expect(pack!.items).toHaveLength(1);
         const [item] = pack!.items;
         expect(item).toMatchObject({ stem: 'stem', explanation: 'explanation', cognitiveLevel: 'recall' });
+        const { topic_id: topicId } = (
+          await client.query<{ topic_id: number }>(`SELECT topic_id FROM items WHERE id = $1`, [
+            item!.itemId,
+          ])
+        ).rows[0]!;
+        expect(item!.topicId).toBe(topicId);
         expect(item!.options.filter((option) => option.isCorrect)).toHaveLength(1);
         expect(item!.diagram).toBeNull();
       });

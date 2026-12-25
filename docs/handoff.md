@@ -33,7 +33,7 @@ the repo owner confirms them.
 | --- | ---------------------------------------- | ------ | -------- | ---------------------------- | ------- |
 | T1  | Two small fixes                          | Codex  | Claude   | none                         | todo    |
 | T2  | Full syllabus as data                    | Codex  | Claude   | official syllabus from owner | blocked |
-| T3  | Real Mock exam from downloaded questions | Claude | Codex    | none                         | doing   |
+| T3  | Real Mock exam from downloaded questions | Claude | Codex    | none                         | review  |
 | T4  | Post-mock review screen                  | Codex  | Claude   | T3                           | todo    |
 | T5  | Weak-topic analytics                     | Claude | Codex    | T3                           | todo    |
 | T6  | Secure candidate sign-in and restore     | Claude | Codex    | owner picks a method         | blocked |
@@ -94,5 +94,10 @@ the server and make webhooks idempotent.
 
 Template: `date, agent, task: changed / tested / unfinished / needs`
 
+- 2026-12-25, Claude, T3: real Mock exam built on `claude/T3-real-mock`.
+  Tested: full suite, Android bundle, live route. Unfinished: a check on a real
+  phone. For T1: `results.tsx` changed here, but the "OFFICIAL CBT SIMULATION
+  RESULT" label is untouched and still yours. For T4: `loadPaperForSession`
+  returns each question with its explanation, and works offline.
 - 2026-12-25, Claude, setup: added this board and `AGENTS.md`. No app code
   changed.

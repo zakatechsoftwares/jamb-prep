@@ -28,6 +28,11 @@ describe('screens import cleanly and export a component function', () => {
     expect(typeof MockSessionScreen).toBe('function');
   });
 
+  it('MockBriefing', async () => {
+    const { MockBriefing } = await import('../components/MockBriefing');
+    expect(typeof MockBriefing).toBe('function');
+  });
+
   it('results', async () => {
     const { default: ResultsScreen } = await import('../app/results');
     expect(typeof ResultsScreen).toBe('function');

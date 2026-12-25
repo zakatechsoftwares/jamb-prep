@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   adjacentItemId,
   buildSubjectSections,
+  countMockProgress,
   locateItem,
   recordVisit,
   sectionProgress,
@@ -12,13 +13,9 @@ import {
   type OptionLabel,
 } from '@jamb/shared';
 import { useMockSession } from '../hooks/useMockSession';
-import { DEMO_ITEMS, DEMO_SUBJECTS, findDemoItem } from '../lib/demo-fixture';
+import { MockBriefing } from '../components/MockBriefing';
+import { isDemoPaper } from '../lib/mock-exam';
 import { colors, radii, shadows } from '../theme';
-
-// The demo item set never changes during a session, so its subject tabs
-// are computed once. Every navigation rule lives in @jamb/shared's
-// mock-navigation (rule 7); this screen only renders its answers.
-const SECTIONS = buildSubjectSections(DEMO_SUBJECTS, DEMO_ITEMS);
 
 function formatRemaining(totalSeconds: number): string {
   const minutes = Math.floor(totalSeconds / 60);
@@ -31,24 +28,45 @@ export default function MockSessionScreen() {
   const {
     phase,
     session,
+    paper,
     remainingSeconds,
     sessionId,
+    error,
     startSession,
+    submit,
     selectOption,
     toggleFlag,
     navigate,
   } = useMockSession();
   const [lastVisited, setLastVisited] = useState<LastVisitedBySubject>({});
+  const [submitState, setSubmitState] = useState<'idle' | 'confirming' | 'submitting'>('idle');
   const currentItemId = session?.currentItemId ?? null;
+
+  // A paper never changes once its exam has started, so its subject tabs are
+  // computed once. Every navigation rule lives in @jamb/shared's
+  // mock-navigation (rule 7); this screen only renders its answers.
+  const sections = useMemo(
+    () =>
+      paper
+        ? buildSubjectSections(
+            paper.blueprint.subjects.map((subject) => ({
+              subjectId: subject.subjectId,
+              name: subject.subjectName,
+            })),
+            paper.questions,
+          )
+        : null,
+    [paper],
+  );
 
   // Remember every question the candidate lands on, however they got there
   // (tab, palette, arrows, or a resumed session), so a subject tab can
   // return them to it.
   useEffect(() => {
-    if (currentItemId !== null) {
-      setLastVisited((previous) => recordVisit(SECTIONS, previous, currentItemId));
+    if (currentItemId !== null && sections) {
+      setLastVisited((previous) => recordVisit(sections, previous, currentItemId));
     }
-  }, [currentItemId]);
+  }, [currentItemId, sections]);
 
   // Auto-submit on expiry (or a manual submit reaching the same phase)
   // navigates to results, carrying only the session id -- the score itself
@@ -68,57 +86,60 @@ export default function MockSessionScreen() {
   }
 
   if (phase === 'not_started') {
+    return <MockBriefing error={error} onStart={startSession} />;
+  }
+
+  if (!session || !paper || !sections) {
+    return null;
+  }
+
+  if (submitState !== 'idle') {
+    const { answered, unanswered, flagged } = countMockProgress(session);
     return (
-      <View style={styles.briefingContainer}>
-        <View style={styles.briefingCard}>
-          <View style={styles.briefingBadge}>
-            <Text style={styles.briefingBadgeText}>CBT MOCK SIMULATION</Text>
-          </View>
-          <Text style={styles.briefingTitle}>JAMB UTME Mock Exam</Text>
-          <Text style={styles.briefingSubtitle}>
-            Full simulation adhering to official Computer-Based Test specifications.
+      <View style={styles.center}>
+        <View style={styles.submitCard}>
+          <Text style={styles.submitTitle}>Submit your exam?</Text>
+          <Text style={styles.submitText}>
+            {answered} answered · {unanswered} not answered · {flagged} flagged
           </Text>
-
-          <View style={styles.ruleList}>
-            <View style={styles.ruleRow}>
-              <Text style={styles.ruleBullet}>⏱</Text>
-              <Text style={styles.ruleText}>120 Minutes consolidated across all subjects</Text>
-            </View>
-            <View style={styles.ruleRow}>
-              <Text style={styles.ruleBullet}>📝</Text>
-              <Text style={styles.ruleText}>Navigate freely between any question or subject</Text>
-            </View>
-            <View style={styles.ruleRow}>
-              <Text style={styles.ruleBullet}>🎯</Text>
-              <Text style={styles.ruleText}>No negative marking — attempt all questions</Text>
-            </View>
-            <View style={styles.ruleRow}>
-              <Text style={styles.ruleBullet}>🚩</Text>
-              <Text style={styles.ruleText}>Flag uncertain questions for easy review before submission</Text>
-            </View>
-          </View>
-
+          <Text style={styles.submitText}>
+            You still have {formatRemaining(remainingSeconds)} left. You cannot change your answers
+            after you submit.
+          </Text>
           <Pressable
-            onPress={() => void startSession()}
-            style={({ pressed }) => [styles.startExamButton, pressed && styles.buttonPressed]}
+            disabled={submitState === 'submitting'}
+            onPress={() => setSubmitState('idle')}
+            style={({ pressed }) => [styles.navButton, pressed && styles.buttonPressed]}
           >
-            <Text style={styles.startExamButtonText}>Start Examination</Text>
+            <Text style={styles.navButtonText}>Keep working</Text>
+          </Pressable>
+          <Pressable
+            disabled={submitState === 'submitting'}
+            onPress={() => {
+              setSubmitState('submitting');
+              submit().catch(() => setSubmitState('confirming'));
+            }}
+            style={({ pressed }) => [
+              styles.navButton,
+              styles.navButtonNext,
+              pressed && styles.buttonPressed,
+            ]}
+          >
+            <Text style={[styles.navButtonText, styles.navButtonTextNext]}>
+              {submitState === 'submitting' ? 'Submitting…' : 'Submit now'}
+            </Text>
           </Pressable>
         </View>
       </View>
     );
   }
 
-  if (!session) {
-    return null;
-  }
-
-  const currentItem = findDemoItem(session.currentItemId);
+  const currentItem = paper.questions.find((question) => question.itemId === session.currentItemId)!;
   const currentProgress = session.progress[session.currentItemId];
-  const location = locateItem(SECTIONS, session.currentItemId);
-  const currentSection = SECTIONS[location.sectionIndex]!;
-  const previousItemId = adjacentItemId(SECTIONS, session.currentItemId, 'previous');
-  const nextItemId = adjacentItemId(SECTIONS, session.currentItemId, 'next');
+  const location = locateItem(sections, session.currentItemId);
+  const currentSection = sections[location.sectionIndex]!;
+  const previousItemId = adjacentItemId(sections, session.currentItemId, 'previous');
+  const nextItemId = adjacentItemId(sections, session.currentItemId, 'next');
   const isTimeCritical = remainingSeconds <= 300; // < 5 mins
   const isTimeWarning = remainingSeconds <= 900 && !isTimeCritical; // < 15 mins
 
@@ -128,7 +149,7 @@ export default function MockSessionScreen() {
       <View style={styles.examHeader}>
         <View style={styles.subjectChip}>
           <Text style={styles.subjectChipText}>
-            Question {location.position} of {location.total}
+            {isDemoPaper(paper) ? 'Demo · ' : ''}Question {location.position} of {location.total}
           </Text>
         </View>
         <View
@@ -158,7 +179,7 @@ export default function MockSessionScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.subjectTabsContent}
         >
-          {SECTIONS.map((section) => {
+          {sections.map((section) => {
             const isActive = section.subjectId === currentSection.subjectId;
             const { answered, total } = sectionProgress(section, session.progress);
             return (
@@ -167,7 +188,7 @@ export default function MockSessionScreen() {
                 accessibilityRole="tab"
                 accessibilityState={{ selected: isActive }}
                 onPress={() =>
-                  navigate(subjectEntryItemId(SECTIONS, section.subjectId, lastVisited))
+                  navigate(subjectEntryItemId(sections, section.subjectId, lastVisited))
                 }
                 style={({ pressed }) => [
                   styles.subjectTab,
@@ -270,6 +291,12 @@ export default function MockSessionScreen() {
         {/* Action Controls */}
         <View style={styles.actionRow}>
           <Pressable
+            onPress={() => setSubmitState('confirming')}
+            style={({ pressed }) => [styles.submitButton, pressed && styles.buttonPressed]}
+          >
+            <Text style={styles.submitButtonText}>Submit exam</Text>
+          </Pressable>
+          <Pressable
             onPress={() => void toggleFlag(currentItem.itemId)}
             style={({ pressed }) => [
               styles.flagButton,
@@ -347,73 +374,39 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontWeight: '500',
   },
-  briefingContainer: {
-    flex: 1,
-    backgroundColor: colors.background,
-    padding: 20,
-    justifyContent: 'center',
-  },
-  briefingCard: {
+  submitCard: {
+    margin: 20,
     backgroundColor: colors.surface,
     borderRadius: radii.xl,
     padding: 24,
     borderWidth: 1,
     borderColor: colors.border,
-    gap: 16,
+    gap: 14,
     ...shadows.card,
   },
-  briefingBadge: {
-    backgroundColor: colors.primaryLight,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radii.full,
-    alignSelf: 'flex-start',
-  },
-  briefingBadgeText: {
-    color: colors.primary,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  briefingTitle: {
-    fontSize: 22,
+  submitTitle: {
+    fontSize: 20,
     fontWeight: '800',
     color: colors.textPrimary,
   },
-  briefingSubtitle: {
-    fontSize: 14,
+  submitText: {
+    fontSize: 15,
     color: colors.textSecondary,
-    lineHeight: 20,
+    lineHeight: 22,
   },
-  ruleList: {
-    gap: 10,
-    paddingVertical: 6,
-  },
-  ruleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  ruleBullet: {
-    fontSize: 18,
-  },
-  ruleText: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    flex: 1,
-  },
-  startExamButton: {
-    backgroundColor: colors.primary,
-    paddingVertical: 14,
+  submitButton: {
+    minHeight: 48,
+    paddingHorizontal: 16,
     borderRadius: radii.md,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
     alignItems: 'center',
-    marginTop: 8,
-    ...shadows.subtle,
+    justifyContent: 'center',
   },
-  startExamButtonText: {
-    color: colors.textInverted,
+  submitButtonText: {
+    fontSize: 14,
     fontWeight: '700',
-    fontSize: 16,
+    color: colors.primary,
   },
   examHeader: {
     flexDirection: 'row',

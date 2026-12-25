@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
-import type { ExamConfig, ExamSubjectConfig } from '@jamb/shared';
+import type { CandidateMockBlueprint, ExamConfig, ExamSubjectConfig } from '@jamb/shared';
 import { pool } from './client';
 import { firstRow } from './first-row';
 
@@ -65,11 +65,22 @@ export async function loadActiveExamConfigId(client?: PoolClient): Promise<numbe
  * than catching this function's throw.
  */
 export async function loadActiveExamConfigRules(client?: PoolClient): Promise<ActiveExamConfigRules> {
+  return loadExamConfigRules(null, client);
+}
+
+/** `examConfigId` null means whichever config is active now. */
+async function loadExamConfigRules(
+  examConfigId: number | null,
+  client?: PoolClient,
+): Promise<ActiveExamConfigRules> {
   const runner: Pool | PoolClient = client ?? pool;
 
   const examConfig = firstRow(
     await runner.query<{ id: number; total_marks: number }>(
-      `SELECT id, total_marks FROM exam_configs WHERE is_active LIMIT 1`,
+      examConfigId === null
+        ? `SELECT id, total_marks FROM exam_configs WHERE is_active LIMIT 1`
+        : `SELECT id, total_marks FROM exam_configs WHERE id = $1`,
+      examConfigId === null ? [] : [examConfigId],
     ),
   );
 
@@ -94,13 +105,22 @@ export async function loadActiveExamConfigRules(client?: PoolClient): Promise<Ac
   };
 }
 
+/**
+ * Pass `forExamConfigId` to resolve against the config a session was sat
+ * under. An exam sat offline can upload after a new config goes live, and
+ * must still be scored by its own.
+ */
 export async function loadExamConfigForUser(
   userId: number,
   client?: PoolClient,
+  forExamConfigId: number | null = null,
 ): Promise<ResolvedExamConfig> {
   const runner: Pool | PoolClient = client ?? pool;
 
-  const { examConfigId, totalMarks, rules } = await loadActiveExamConfigRules(client);
+  const { examConfigId, totalMarks, rules } = await loadExamConfigRules(
+    forExamConfigId,
+    client,
+  );
 
   const user = firstRow(
     await runner.query<{ subject_combination_id: number | null }>(
@@ -141,5 +161,68 @@ export async function loadExamConfigForUser(
   return {
     examConfigId,
     config: { subjects, totalMarks },
+  };
+}
+
+/**
+ * The blueprint a candidate's device needs to build a Mock paper offline
+ * (plan 3, 6.1). Null, not a throw, for the two ordinary "not yet" cases:
+ * no active exam config, or no course chosen. Subjects come back compulsory
+ * first, then by name, which is the order the exam's tabs use.
+ */
+export async function loadMockBlueprintForUser(
+  userId: number,
+  client?: PoolClient,
+): Promise<CandidateMockBlueprint | null> {
+  const runner: Pool | PoolClient = client ?? pool;
+
+  const examConfig = (
+    await runner.query<{ id: number; total_duration_minutes: number }>(
+      `SELECT id, total_duration_minutes FROM exam_configs WHERE is_active LIMIT 1`,
+    )
+  ).rows[0];
+  const user = firstRow(
+    await runner.query<{ subject_combination_id: number | null }>(
+      `SELECT subject_combination_id FROM users WHERE id = $1`,
+      [userId],
+    ),
+  );
+  if (!examConfig || user.subject_combination_id === null) {
+    return null;
+  }
+
+  const { config } = await loadExamConfigForUser(userId, client, examConfig.id);
+  const ordered = (
+    await runner.query<{ subject_id: number; name: string }>(
+      `SELECT s.id AS subject_id, s.name
+         FROM subject_combination_subjects scs
+         JOIN subjects s ON s.id = scs.subject_id
+        WHERE scs.subject_combination_id = $1
+        ORDER BY (scs.role = 'compulsory') DESC, s.name`,
+      [user.subject_combination_id],
+    )
+  ).rows;
+
+  return {
+    subjectCombinationId: user.subject_combination_id,
+    blueprint: {
+      examConfigId: examConfig.id,
+      totalDurationMinutes: examConfig.total_duration_minutes,
+      totalMarks: config.totalMarks,
+      subjects: ordered.map((row) => {
+        const subject = config.subjects.find((candidate) => candidate.subjectId === row.subject_id);
+        if (!subject) {
+          throw new Error(
+            `loadMockBlueprintForUser: subject ${row.name} has no rule in exam config ${examConfig.id}`,
+          );
+        }
+        return {
+          subjectId: row.subject_id,
+          subjectName: row.name,
+          itemsPerSubject: subject.itemsPerSubject,
+          marksPerSubject: subject.marksPerSubject,
+        };
+      }),
+    },
   };
 }

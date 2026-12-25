@@ -917,6 +917,34 @@ that, composed into `ContentDashboard.subjectCombinationReadiness`.
   with no behavior change, since the route/hook/client are confirmed
   generic pass-throughs of the whole object.
 
+## Real Mock exam (candidate track, T3)
+
+The full Mock runs on downloaded questions. This supersedes every earlier
+line here saying Mock mode runs only on `demo-fixture.ts`; that fixture is
+now the labelled Demo and nothing else.
+
+- **A short paper is never built.** `mock-paper-policy.ts`
+  (`packages/shared`) locks the full mock until every subject meets the
+  blueprint, and reports what each one lacks.
+- **Questions are spread evenly across topics** because no official topic
+  weights are available. If the syllabus supplies them, change
+  `selectForSubject`, not its callers.
+- **A paper is a full copy of its questions, not a list of ids.** A pack
+  redownload replaces `local_items` wholesale, even on the relaunch that
+  resumes an exam. The paper is saved *before* its session row, so a crash
+  between the two leaves an unused paper, never an exam with no questions.
+- **A saved blueprint carries its `subjectCombinationId`** and is ignored if
+  the candidate's course differs.
+- **A session is scored under its own `exam_config_id`**, not whichever is
+  active at upload: an exam sat offline can arrive after the format changes.
+- **Questions with a diagram are left out of mocks** until the app can draw
+  one. They do not count towards readiness on the device, so the content-lead
+  dashboard (which counts them) can say "ready" slightly before a phone does.
+- **Exam start and resume live in `apps/mobile/src/lib/mock-exam.ts`, not the
+  hook,** so `mock-exam.test.ts` can run the release-gating scenario through
+  the real storage code, with `node:sqlite` standing in for `expo-sqlite`.
+  Use the same approach for new local-storage behaviour.
+
 ## Deployment (Railway, first real deploy — follow-up to mock-exam readiness)
 
 `apps/api` and `apps/admin` are live on Railway (one project, `production`

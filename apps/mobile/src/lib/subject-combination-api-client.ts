@@ -1,8 +1,12 @@
-import type { SelectSubjectCombinationInput, SubjectCombinationOption } from '@jamb/shared';
+import type {
+  CandidateMockBlueprint,
+  SelectSubjectCombinationInput,
+  SubjectCombinationOption,
+} from '@jamb/shared';
 
 /**
  * A thin fetch wrapper for the two `/candidate/subject-combination*` routes
- * (onboarding). Mirrors `candidate-api-client.ts` exactly.
+ * (onboarding) and `/candidate/mock-blueprint`. Mirrors `candidate-api-client.ts` exactly.
  */
 const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:3000';
 
@@ -30,4 +34,18 @@ export async function selectSubjectCombination(
   if (!response.ok) {
     throw new Error(`POST /candidate/subject-combination failed with status ${response.status}`);
   }
+}
+
+/** Null when the server has no blueprint for this candidate yet (no course, or no active exam). */
+export async function fetchMockBlueprint(token: string): Promise<CandidateMockBlueprint | null> {
+  const response = await fetch(`${BASE_URL}/candidate/mock-blueprint`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new Error(`GET /candidate/mock-blueprint failed with status ${response.status}`);
+  }
+  return (await response.json()) as CandidateMockBlueprint;
 }

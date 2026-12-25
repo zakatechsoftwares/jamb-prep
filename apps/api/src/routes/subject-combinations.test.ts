@@ -44,6 +44,8 @@ function startApp(service: Partial<SubjectCombinationService>): {
         recorded.selectCalls.push({ candidateUserId, input });
         return service.selectSubjectCombination?.(candidateUserId, input) ?? Promise.resolve();
       },
+      loadMockBlueprint: (candidateUserId) =>
+        service.loadMockBlueprint?.(candidateUserId) ?? Promise.resolve(null),
     },
   });
 
@@ -150,5 +152,44 @@ describe('POST /candidate/subject-combination', () => {
       body: JSON.stringify({ subjectCombinationId: 1 }),
     });
     expect(response.status).toBe(401);
+  });
+});
+
+describe('GET /candidate/mock-blueprint', () => {
+  const BLUEPRINT = {
+    subjectCombinationId: 4,
+    blueprint: {
+      examConfigId: 7,
+      totalDurationMinutes: 30,
+      totalMarks: 100,
+      subjects: [
+        { subjectId: 1, subjectName: 'Use of English', itemsPerSubject: 5, marksPerSubject: 100 },
+      ],
+    },
+  };
+
+  it('requires a signed-in candidate', async () => {
+    const { url } = run({});
+    expect((await fetch(`${url}/candidate/mock-blueprint`)).status).toBe(401);
+  });
+
+  it('returns the blueprint for the candidate in the token', async () => {
+    const asked: number[] = [];
+    const { url } = run({
+      loadMockBlueprint: (candidateUserId) => {
+        asked.push(candidateUserId);
+        return Promise.resolve(BLUEPRINT);
+      },
+    });
+    const response = await fetch(`${url}/candidate/mock-blueprint`, { headers: authHeader(42) });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(BLUEPRINT);
+    expect(asked).toEqual([42]);
+  });
+
+  it('is a 404 when the candidate has no blueprint yet', async () => {
+    const { url } = run({ loadMockBlueprint: () => Promise.resolve(null) });
+    const response = await fetch(`${url}/candidate/mock-blueprint`, { headers: authHeader(42) });
+    expect(response.status).toBe(404);
   });
 });

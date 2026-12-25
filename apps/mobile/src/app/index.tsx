@@ -92,7 +92,7 @@ export default function Home() {
           </View>
           <View style={styles.cardHeaderText}>
             <Text style={styles.cardTitle}>Full CBT Mock Exam</Text>
-            <Text style={styles.cardTag}>180 Questions • 120 Minutes</Text>
+            <Text style={styles.cardTag}>Full paper for your course • Demo available</Text>
           </View>
         </View>
         <Text style={styles.cardDescription}>
@@ -102,7 +102,7 @@ export default function Home() {
           onPress={() => router.push('/mock-session')}
           style={({ pressed }) => [styles.primaryButton, pressed && styles.buttonPressed]}
         >
-          <Text style={styles.primaryButtonText}>Start Mock Exam</Text>
+          <Text style={styles.primaryButtonText}>Open Mock Exam</Text>
         </Pressable>
       </View>
 
@@ -162,7 +162,7 @@ export default function Home() {
             <View style={styles.readyIndicator} />
             <View style={styles.readyTextBox}>
               <Text style={styles.readyCourseName}>{status.courseName}</Text>
-              <Text style={styles.readySubtext}>Combination derived & ready for full mock</Text>
+              <Text style={styles.readySubtext}>Your four exam subjects are set</Text>
             </View>
           </View>
         )}

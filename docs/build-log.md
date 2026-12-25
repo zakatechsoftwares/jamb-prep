@@ -2644,3 +2644,34 @@ Final gate: `pnpm typecheck` and `pnpm lint` clean across the monorepo.
 run: `apps/admin` 246/246, `apps/mobile` 33/33, `packages/db` 284/284,
 `apps/api` 162/162, `tools/item-gen` 62/62, `tools/sync-to-production`
 3/3 (new package) — 790/790 total, no flakes this run.
+
+## T3: the real Mock exam (2026-12-25, `claude/T3-real-mock`)
+
+The Mock exam no longer depends on the 20-question fixture. A candidate gets
+a full paper for their own course, built offline from downloaded questions
+to the active `exam_configs` blueprint. Approved by the owner before
+building: the selection rules (tests shown first), locking the full mock
+when any subject is short, and keeping the fixture as a labelled Demo.
+
+- **Shared:** `mock-paper-policy.ts` (readiness and selection),
+  `countMockProgress`, `topicId` on pack items.
+- **Server:** `GET /candidate/mock-blueprint`; `scoreSession` now uses the
+  session's own exam config. No migration.
+- **Mobile:** saved papers, blueprint and server scores; a Submit button
+  (before this, an exam could only end by running out of time); a briefing
+  screen that shows what is missing; results marked provisional until the
+  server confirms them. An older install's downloaded questions are dropped
+  and fetched again, because they carry no topic. Answers are untouched.
+
+The release-gating scenario now has an automated test: 180 questions, 100
+answered, force-closed at minute 70, every local question replaced on
+relaunch, resumed with the same paper, answers and time.
+
+Final gate: typecheck and lint clean, 1,445 tests passing, and `expo export
+--platform android` succeeds. The new route was also called on a running
+API against a seeded local database.
+
+**Not done:** no run on a physical phone. No course can unlock the full mock
+yet, because no subject has enough approved questions.
+**Found, not fixed:** Practice shows a question that has a diagram without
+drawing it.

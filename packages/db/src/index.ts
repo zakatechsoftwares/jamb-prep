@@ -110,6 +110,7 @@ export {
 export {
   loadActiveExamConfigId,
   loadExamConfigForUser,
+  loadMockBlueprintForUser,
   type ResolvedExamConfig,
 } from './exam-config-repository';
 // Candidate identity for progress sync (plan 8.3, follow-up session).

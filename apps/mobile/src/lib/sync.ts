@@ -14,6 +14,7 @@ import {
   loadUnsyncedSessionExamConfigIds,
   markSessionSynced,
   saveLocalCandidate,
+  saveServerScore,
 } from './database';
 import { DEMO_EXAM_CONFIG_ID } from './demo-fixture';
 import {
@@ -75,9 +76,12 @@ export async function syncPendingSessions(): Promise<void> {
       }
 
       if (session.endedAt) {
-        await endCandidateSession(candidate.token, serverSessionId, {
+        const score = await endCandidateSession(candidate.token, serverSessionId, {
           endedAt: session.endedAt.toISOString(),
         });
+        if (score) {
+          await saveServerScore(session.clientSessionId, score);
+        }
       }
 
       await markSessionSynced(session.sessionId, serverSessionId);

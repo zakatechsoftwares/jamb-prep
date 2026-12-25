@@ -45,6 +45,8 @@ export interface SubjectPackOption {
  */
 export interface SubjectPackItem {
   itemId: number;
+  /** The syllabus topic, so a mock paper can be spread across topics. */
+  topicId: number;
   stem: string;
   explanation: string;
   methodSteps: string[];

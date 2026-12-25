@@ -39,5 +39,24 @@ export function createSubjectCombinationsRouter(service: SubjectCombinationServi
       .catch(next);
   });
 
+  router.get('/mock-blueprint', (req, res, next) => {
+    const candidateUserId = resolveCandidateId(req);
+    if (candidateUserId === null) {
+      res.status(401).json({ error: 'authentication required' });
+      return;
+    }
+
+    service
+      .loadMockBlueprint(candidateUserId)
+      .then((blueprint) => {
+        if (!blueprint) {
+          res.status(404).json({ error: 'no exam blueprint for this candidate yet' });
+          return;
+        }
+        res.json(blueprint);
+      })
+      .catch(next);
+  });
+
   return router;
 }

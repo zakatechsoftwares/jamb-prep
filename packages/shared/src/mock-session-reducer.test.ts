@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { applyMockSessionEvent, initMockSession, type MockSessionState } from './mock-session-reducer';
+import {
+  applyMockSessionEvent,
+  countMockProgress,
+  initMockSession,
+  type MockSessionState,
+} from './mock-session-reducer';
 
 const ITEM_IDS = [10, 11, 12];
 
@@ -145,5 +150,16 @@ describe('expire', () => {
     state = applyMockSessionEvent(state, { type: 'expire' });
     expect(() => applyMockSessionEvent(state, { type: 'expire' })).not.toThrow();
     expect(applyMockSessionEvent(state, { type: 'expire' }).expired).toBe(true);
+  });
+});
+
+describe('countMockProgress', () => {
+  it('counts answered and flagged independently, and everything else as unanswered', () => {
+    let state = fresh();
+    expect(countMockProgress(state)).toEqual({ answered: 0, unanswered: 3, flagged: 0 });
+    state = applyMockSessionEvent(state, { type: 'select_option', itemId: 10, option: 'B' });
+    state = applyMockSessionEvent(state, { type: 'toggle_flag', itemId: 10 });
+    state = applyMockSessionEvent(state, { type: 'toggle_flag', itemId: 11 });
+    expect(countMockProgress(state)).toEqual({ answered: 1, unanswered: 2, flagged: 2 });
   });
 });
