@@ -4,13 +4,13 @@ Shared by Claude Code, Codex (ChatGPT) and the owner. Rules: `AGENTS.md`.
 History: `docs/build-log.md`. Keep this file short, and remove tasks once
 they are merged and logged.
 
-## Where things stand (checked 2026-12-25, `main` at `fe53a04`)
+## Where things stand (checked 2026-12-25, `main` at `550950b`)
 
-- Lint, typecheck and all 1,402 tests pass. No open PRs or issues.
+- Lint, typecheck and all 1,446 tests pass with T1 and T3 combined.
 - **Working:** question generation, reviewer workspace, reviewer accounts and
   pay, offline Practice, progress sync, course selection.
-- **Demo only:** the Mock exam uses 20 built-in questions over 10 minutes
-  (`apps/mobile/src/lib/demo-fixture.ts`), not the 180-question exam.
+- **Built, locked for lack of content:** the full Mock exam (T3). The 20-question
+  demo stays available and is labelled as one.
 - **Not built:** baseline diagnostic, post-mock review, weak-topic analytics,
   secure sign-in, payments and vouchers.
 - **Content is the main constraint.** The seed has 8 objectives per subject
@@ -19,10 +19,10 @@ they are merged and logged.
 
 ## Locks
 
-| Lock                                         | Held by |
-| -------------------------------------------- | ------- |
-| New database migration (next number: `0024`) | free    |
-| `packages/shared/src/index.ts`               | free    |
+| Lock                                         | Held by    |
+| -------------------------------------------- | ---------- |
+| New database migration (next number: `0024`) | free       |
+| `packages/shared/src/index.ts`               | Claude, T3 |
 
 ## Tasks, in order
 
@@ -31,21 +31,12 @@ the repo owner confirms them.
 
 | ID  | Task                                     | Owner  | Reviewer | Depends on                   | Status  |
 | --- | ---------------------------------------- | ------ | -------- | ---------------------------- | ------- |
-| T1  | Two small fixes                          | Codex  | Claude   | none                         | review  |
 | T2  | Full syllabus as data                    | Codex  | Claude   | official syllabus from owner | blocked |
-| T3  | Real Mock exam from downloaded questions | Claude | Codex    | none                         | todo    |
+| T3  | Real Mock exam from downloaded questions | Claude | Codex    | none                         | review  |
 | T4  | Post-mock review screen                  | Codex  | Claude   | T3                           | todo    |
 | T5  | Weak-topic analytics                     | Claude | Codex    | T3                           | todo    |
 | T6  | Secure candidate sign-in and restore     | Claude | Codex    | owner picks a method         | blocked |
 | T7  | Payments and vouchers                    | Claude | Codex    | T6, owner picks a provider   | blocked |
-
-### T1: Two small fixes
-
-- `apps/admin/next.config.mjs` does not forward `/api/illustration-tickets`,
-  though `api-client.ts` calls it. Add the rewrite and a test that every API
-  prefix the client uses has one.
-- `apps/mobile/src/app/results.tsx` labels the demo "OFFICIAL CBT SIMULATION
-  RESULT". The app is not affiliated with JAMB, so use neutral wording.
 
 ### T2: Full syllabus as data
 
@@ -94,8 +85,13 @@ the server and make webhooks idempotent.
 
 Template: `date, agent, task: changed / tested / unfinished / needs`
 
+- 2026-12-25, Claude, T3: real Mock exam built on `claude/T3-real-mock`.
+  Tested: full suite, Android bundle, live route. Unfinished: a check on a real
+  phone.
+  For T4: `loadPaperForSession`
+  returns each question with its explanation, and works offline.
 - 2026-12-25, Codex, T1: added the illustration ticket rewrite and prefix test,
   and changed the demo label to MOCK CBT RESULT. Lint, typecheck, 1,403 tests
-  and Android export passed. Awaiting owner diff review before PR, then Claude review.
+  and Android export passed. Reviewed by Claude and merged (PR #38).
 - 2026-12-25, Claude, setup: added this board and `AGENTS.md`. No app code
   changed.

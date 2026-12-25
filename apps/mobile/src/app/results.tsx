@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { scoreExam, type ScoreResult } from '@jamb/shared';
-import { loadScoringAttempts } from '../lib/database';
-import { DEMO_EXAM_CONFIG, DEMO_SUBJECTS } from '../lib/demo-fixture';
+import { loadScoringAttempts, loadServerScore, type MockPaper } from '../lib/database';
+import { isDemoPaper, loadPaperForSession } from '../lib/mock-exam';
 import { colors, radii, shadows } from '../theme';
 
-function subjectName(subjectId: number): string {
+const SERVER_SCORE_POLL_MS = 3000;
+
+function subjectName(paper: MockPaper, subjectId: number): string {
   return (
-    DEMO_SUBJECTS.find((subject) => subject.subjectId === subjectId)?.name ??
+    paper.blueprint.subjects.find((subject) => subject.subjectId === subjectId)?.subjectName ??
     `Subject ${subjectId}`
   );
 }
@@ -16,22 +18,75 @@ function subjectName(subjectId: number): string {
 export default function ResultsScreen() {
   const router = useRouter();
   const { sessionId } = useLocalSearchParams<{ sessionId?: string }>();
-  const [score, setScore] = useState<ScoreResult | null>(null);
+  const [paper, setPaper] = useState<MockPaper | null>(null);
+  const [localScore, setLocalScore] = useState<ScoreResult | null>(null);
+  const [serverScore, setServerScore] = useState<ScoreResult | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const parsedId = sessionId ? Number(sessionId) : NaN;
     if (!Number.isInteger(parsedId)) {
       return;
     }
-    void loadScoringAttempts(parsedId).then((attempts) => {
-      setScore(scoreExam(DEMO_EXAM_CONFIG, attempts));
+
+    let cancelled = false;
+    let poll: ReturnType<typeof setInterval> | undefined;
+    void (async () => {
+      const found = await loadPaperForSession(parsedId);
+      if (!found) {
+        throw new Error(`results: session ${parsedId} not found`);
+      }
+      const attempts = await loadScoringAttempts(parsedId);
+      const provisional = scoreExam(found.paper.blueprint, attempts);
+      if (cancelled) {
+        return;
+      }
+      setPaper(found.paper);
+      setLocalScore(provisional);
+      if (isDemoPaper(found.paper)) {
+        return;
+      }
+
+      // The upload runs in the background and may finish while this screen is
+      // open; the server's score replaces the provisional one when it does.
+      const check = async () => {
+        const confirmed = await loadServerScore(found.clientSessionId);
+        if (confirmed && !cancelled) {
+          setServerScore(confirmed);
+          clearInterval(poll);
+        }
+      };
+      poll = setInterval(() => void check().catch(() => undefined), SERVER_SCORE_POLL_MS);
+      await check();
+    })().catch(() => {
+      if (!cancelled) {
+        setFailed(true);
+      }
     });
+    return () => {
+      cancelled = true;
+      clearInterval(poll);
+    };
   }, [sessionId]);
 
-  if (!score) {
+  // The server is the scoring authority (rule 5); until it has answered, the
+  // score computed on this device is shown and labelled as provisional.
+  const score = serverScore ?? localScore;
+
+  if (failed && !score) {
     return (
       <View style={styles.center}>
-        <Text style={styles.loadingText}>Computing verified scores…</Text>
+        <Text style={styles.loadingText}>
+          Your answers are saved, but this result could not be opened.
+        </Text>
+      </View>
+    );
+  }
+
+  if (!score || !paper) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.loadingText}>Computing your score…</Text>
       </View>
     );
   }
@@ -78,7 +133,11 @@ export default function ResultsScreen() {
         </View>
 
         <Text style={styles.heroNote}>
-          Scored in accordance with official JAMB consolidation rules with zero negative marking.
+          {isDemoPaper(paper)
+            ? 'Demo result, from sample questions. It is not a prediction of your UTME score.'
+            : serverScore
+              ? 'Score confirmed by the server. No negative marking.'
+              : 'Provisional score. It will be confirmed when your answers upload.'}
         </Text>
       </View>
 
@@ -100,7 +159,7 @@ export default function ResultsScreen() {
               <View key={subjectScore.subjectId} style={styles.subjectRow}>
                 <View style={styles.subjectRowHeader}>
                   <Text style={styles.subjectTitle}>
-                    {subjectName(subjectScore.subjectId)}
+                    {subjectName(paper, subjectScore.subjectId)}
                   </Text>
                   <Text style={styles.subjectScore}>
                     <Text style={styles.subjectScoreValue}>{subjectScore.score}</Text>

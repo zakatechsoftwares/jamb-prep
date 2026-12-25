@@ -16,6 +16,7 @@ vi.mock('../lib/database', () => ({
   loadSessionsNeedingSync: vi.fn(),
   loadLocalProgressEvents: vi.fn(),
   markSessionSynced: vi.fn(),
+  saveServerScore: vi.fn(),
   clearLocalCandidate: vi.fn(),
   endOpenPracticeSessions: vi.fn(),
   hasOpenMockSession: vi.fn(),
@@ -141,6 +142,11 @@ describe('syncPendingSessions', () => {
       endedAt: endedAt.toISOString(),
     });
     expect(database.markSessionSynced).toHaveBeenCalledWith(1, 999);
+    expect(database.saveServerScore).toHaveBeenCalledWith('client-1', {
+      subjectScores: [],
+      aggregateScore: 0,
+      aggregateMaxMarks: 0,
+    });
   });
 
   it('leaves the session unsynced and does not throw when the upload fails partway', async () => {

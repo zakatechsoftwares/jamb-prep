@@ -1,5 +1,12 @@
 import * as SQLite from 'expo-sqlite';
-import type { OptionLabel, ScoringAttempt } from '@jamb/shared';
+import type {
+  CandidateMockBlueprint,
+  MockBlueprint,
+  MockPoolItem,
+  OptionLabel,
+  ScoreResult,
+  ScoringAttempt,
+} from '@jamb/shared';
 
 /**
  * The only place this app touches SQL. `local_attempts` mirrors the real
@@ -38,6 +45,11 @@ import type { OptionLabel, ScoringAttempt } from '@jamb/shared';
  * course: X" without a round trip. The server's `users.subject_combination_id`
  * stays the one authoritative copy; nothing here is read back to decide
  * whether a candidate *may* do anything.
+ *
+ * `local_mock_blueprint`/`local_mock_papers`/`local_mock_scores` and
+ * `local_items.topic_id` were added for the real Mock exam. A paper is a
+ * full copy of its questions, not a list of ids: a pack redownload replaces
+ * `local_items` wholesale and must never change an exam already under way.
  */
 
 // A promise, not the resolved connection -- app launch fires several
@@ -69,6 +81,7 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
 
 async function openDb(): Promise<SQLite.SQLiteDatabase> {
   const database = await SQLite.openDatabaseAsync('jamb-mobile.db');
+  await dropContentWithoutTopics(database);
   await database.execAsync(`
       CREATE TABLE IF NOT EXISTS local_candidate (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -113,6 +126,7 @@ async function openDb(): Promise<SQLite.SQLiteDatabase> {
       CREATE TABLE IF NOT EXISTS local_items (
         id INTEGER PRIMARY KEY,
         subject_id INTEGER NOT NULL,
+        topic_id INTEGER NOT NULL,
         stem TEXT NOT NULL,
         explanation TEXT NOT NULL,
         method_steps TEXT NOT NULL,
@@ -129,9 +143,39 @@ async function openDb(): Promise<SQLite.SQLiteDatabase> {
         is_correct INTEGER NOT NULL,
         distractor_rationale TEXT
       );
+      CREATE TABLE IF NOT EXISTS local_mock_blueprint (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        blueprint_json TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS local_mock_papers (
+        client_session_id TEXT PRIMARY KEY,
+        paper_json TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS local_mock_scores (
+        client_session_id TEXT PRIMARY KEY,
+        score_json TEXT NOT NULL
+      );
       CREATE INDEX IF NOT EXISTS local_item_options_item_id_idx ON local_item_options (item_id);
     `);
   return database;
+}
+
+/**
+ * An install from before `local_items.topic_id` holds packs with no topics,
+ * and the version check would never fetch them again. Downloaded content is
+ * only a cache, so it is dropped and redownloaded; sessions, attempts and
+ * the candidate are never touched.
+ */
+async function dropContentWithoutTopics(database: SQLite.SQLiteDatabase): Promise<void> {
+  const columns = await database.getAllAsync<{ name: string }>(`PRAGMA table_info(local_items)`);
+  if (columns.length === 0 || columns.some((column) => column.name === 'topic_id')) {
+    return;
+  }
+  await database.execAsync(`
+      DROP TABLE IF EXISTS local_item_options;
+      DROP TABLE IF EXISTS local_items;
+      DROP TABLE IF EXISTS local_content_versions;
+    `);
 }
 
 export interface LocalCandidate {
@@ -314,6 +358,8 @@ export interface LocalItemProgress {
 
 export interface LocalSessionResume {
   sessionId: number;
+  clientSessionId: string;
+  examConfigId: number;
   startedAt: Date;
   endAt: Date;
   lastObservedAt: Date;
@@ -328,12 +374,15 @@ export async function loadLocalSessionForResume(): Promise<LocalSessionResume | 
     started_at: string;
     end_at: string;
     last_observed_at: string;
+    client_session_id: string;
+    exam_config_id: number;
   }>(
     // Mock sessions only. A practice session left open by a force-close or
     // reload also has ended_at IS NULL; without the mode filter the mock
     // screen "resumed" it and replayed real practice items into the demo
     // mock, which threw (applyMockSessionEvent: item not in this session).
-    `SELECT id, started_at, end_at, last_observed_at FROM local_sessions
+    `SELECT id, started_at, end_at, last_observed_at, client_session_id, exam_config_id
+       FROM local_sessions
       WHERE ended_at IS NULL AND mode = 'mock' ORDER BY id DESC LIMIT 1`,
   );
   if (!session) {
@@ -360,6 +409,8 @@ export async function loadLocalSessionForResume(): Promise<LocalSessionResume | 
 
   return {
     sessionId: session.id,
+    clientSessionId: session.client_session_id,
+    examConfigId: session.exam_config_id,
     startedAt: new Date(session.started_at),
     endAt: new Date(session.end_at),
     lastObservedAt: new Date(session.last_observed_at),
@@ -530,6 +581,7 @@ export interface SubjectPackToSave {
   version: string;
   items: {
     itemId: number;
+    topicId: number;
     stem: string;
     explanation: string;
     methodSteps: string[];
@@ -556,12 +608,13 @@ export async function saveSubjectPack(pack: SubjectPackToSave): Promise<void> {
     for (const item of pack.items) {
       await database.runAsync(
         `INSERT INTO local_items (
-           id, subject_id, stem, explanation, method_steps, cognitive_level,
+           id, subject_id, topic_id, stem, explanation, method_steps, cognitive_level,
            expected_time_seconds, diagram_svg, diagram_alt_text
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           item.itemId,
           pack.subjectId,
+          item.topicId,
           item.stem,
           item.explanation,
           JSON.stringify(item.methodSteps),
@@ -687,4 +740,100 @@ export async function findLocalItem(itemId: number): Promise<LocalItemForPractic
         ? { svgMarkup: item.diagram_svg, altText: item.diagram_alt_text }
         : null,
   };
+}
+
+export async function saveLocalMockBlueprint(saved: CandidateMockBlueprint): Promise<void> {
+  const database = await getDb();
+  await database.runAsync(
+    `INSERT INTO local_mock_blueprint (id, blueprint_json) VALUES (1, ?)
+     ON CONFLICT (id) DO UPDATE SET blueprint_json = excluded.blueprint_json`,
+    [JSON.stringify(saved)],
+  );
+}
+
+export async function loadLocalMockBlueprint(): Promise<CandidateMockBlueprint | null> {
+  const database = await getDb();
+  const row = await database.getFirstAsync<{ blueprint_json: string }>(
+    `SELECT blueprint_json FROM local_mock_blueprint WHERE id = 1`,
+  );
+  return row ? (JSON.parse(row.blueprint_json) as CandidateMockBlueprint) : null;
+}
+
+/**
+ * Every downloaded question a mock may use. Questions with a diagram are
+ * left out: this app cannot draw one yet, and a question that cannot be
+ * answered has no place in a scored exam.
+ */
+export async function loadMockPool(): Promise<MockPoolItem[]> {
+  const database = await getDb();
+  const rows = await database.getAllAsync<{ id: number; subject_id: number; topic_id: number }>(
+    `SELECT id, subject_id, topic_id FROM local_items WHERE diagram_svg IS NULL ORDER BY id`,
+  );
+  return rows.map((row) => ({ itemId: row.id, subjectId: row.subject_id, topicId: row.topic_id }));
+}
+
+/** One question exactly as it was when the exam started, including what a later review needs. */
+export interface MockPaperQuestion {
+  itemId: number;
+  subjectId: number;
+  stem: string;
+  explanation: string;
+  methodSteps: string[];
+  options: LocalItemOption[];
+}
+
+export interface MockPaper {
+  blueprint: MockBlueprint;
+  questions: MockPaperQuestion[];
+}
+
+/**
+ * Saved before its session row, never after. A crash between the two then
+ * leaves an unused paper, not an exam with no questions.
+ */
+export async function saveMockPaper(clientSessionId: string, paper: MockPaper): Promise<void> {
+  const database = await getDb();
+  await database.runAsync(
+    `INSERT INTO local_mock_papers (client_session_id, paper_json) VALUES (?, ?)`,
+    [clientSessionId, JSON.stringify(paper)],
+  );
+}
+
+export async function loadMockPaper(clientSessionId: string): Promise<MockPaper | null> {
+  const database = await getDb();
+  const row = await database.getFirstAsync<{ paper_json: string }>(
+    `SELECT paper_json FROM local_mock_papers WHERE client_session_id = ?`,
+    [clientSessionId],
+  );
+  return row ? (JSON.parse(row.paper_json) as MockPaper) : null;
+}
+
+export async function loadSessionKeys(
+  sessionId: number,
+): Promise<{ clientSessionId: string; examConfigId: number } | null> {
+  const database = await getDb();
+  const row = await database.getFirstAsync<{ client_session_id: string; exam_config_id: number }>(
+    `SELECT client_session_id, exam_config_id FROM local_sessions WHERE id = ?`,
+    [sessionId],
+  );
+  return row ? { clientSessionId: row.client_session_id, examConfigId: row.exam_config_id } : null;
+}
+
+/** The server's own score for a mock: the one that counts (rule 5). */
+export async function saveServerScore(clientSessionId: string, score: ScoreResult): Promise<void> {
+  const database = await getDb();
+  await database.runAsync(
+    `INSERT INTO local_mock_scores (client_session_id, score_json) VALUES (?, ?)
+     ON CONFLICT (client_session_id) DO UPDATE SET score_json = excluded.score_json`,
+    [clientSessionId, JSON.stringify(score)],
+  );
+}
+
+export async function loadServerScore(clientSessionId: string): Promise<ScoreResult | null> {
+  const database = await getDb();
+  const row = await database.getFirstAsync<{ score_json: string }>(
+    `SELECT score_json FROM local_mock_scores WHERE client_session_id = ?`,
+    [clientSessionId],
+  );
+  return row ? (JSON.parse(row.score_json) as ScoreResult) : null;
 }

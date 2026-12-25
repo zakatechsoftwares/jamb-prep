@@ -3,9 +3,11 @@ import {
   loadLocalCandidate,
   loadLocalContentVersion,
   saveActiveExamConfigId,
+  saveLocalMockBlueprint,
   saveSubjectPack,
 } from './database';
 import { downloadPack, listAvailablePacks } from './content-pack-api-client';
+import { fetchMockBlueprint } from './subject-combination-api-client';
 
 /**
  * Content sync (plan 8.3's server-to-device half, follow-up to progress
@@ -21,14 +23,23 @@ import { downloadPack, listAvailablePacks } from './content-pack-api-client';
  * protection here is what it honestly is — HTTPS transport plus an
  * authenticated download — not a fabricated cryptographic guarantee.
  *
- * This app's Mock CBT demo (`useMockSession.ts`) is untouched and keeps
- * running on `demo-fixture.ts` — only the new Practice mode
- * (`usePractice.ts`) consumes what this downloads.
+ * Also saves the exam blueprint for the candidate's course, so a full Mock
+ * can be built later with no network. Practice (`usePractice.ts`) and the
+ * full Mock (`mock-exam.ts`) both use what this downloads.
  */
 export async function downloadAvailablePacks(): Promise<void> {
   const candidate = await loadLocalCandidate();
   if (!candidate) {
     return;
+  }
+
+  try {
+    const blueprint = await fetchMockBlueprint(candidate.token);
+    if (blueprint) {
+      await saveLocalMockBlueprint(blueprint);
+    }
+  } catch {
+    // Best-effort, and separate from the packs: neither may block the other.
   }
 
   let manifest: SubjectPackManifest;

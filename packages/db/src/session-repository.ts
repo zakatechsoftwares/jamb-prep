@@ -240,7 +240,11 @@ export async function scoreSession(sessionId: number, client?: PoolClient): Prom
     throw new Error(`scoreSession: session ${sessionId} not found`);
   }
 
-  const { config } = await loadExamConfigForUser(resumed.userId, client);
+  const { config } = await loadExamConfigForUser(
+    resumed.userId,
+    client,
+    resumed.examConfigId,
+  );
 
   const scoringAttempts: ScoringAttempt[] = resumed.attempts.map((attempt) => ({
     itemId: attempt.itemId,

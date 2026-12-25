@@ -3,21 +3,24 @@ import {
   applyMockSessionEvent,
   computeEffectiveNow,
   computeRemainingSeconds,
-  computeSessionEndAt,
   generateSyncId,
   hasExpired,
-  initMockSession,
   type MockSessionState,
   type OptionLabel,
 } from '@jamb/shared';
 import {
   endLocalSession,
-  loadLocalSessionForResume,
   recordLocalProgressEvent,
-  startLocalSession,
   updateLastObservedAt,
+  type MockPaper,
+  type MockPaperQuestion,
 } from '../lib/database';
-import { DEMO_DURATION_MINUTES, DEMO_EXAM_CONFIG_ID, DEMO_ITEMS, findDemoItem } from '../lib/demo-fixture';
+import {
+  resumeMockExam,
+  startMockExam,
+  type MockKind,
+  type RunningMock,
+} from '../lib/mock-exam';
 import { syncPendingSessions } from '../lib/sync';
 
 /**
@@ -31,15 +34,20 @@ import { syncPendingSessions } from '../lib/sync';
  * literally in that order, not fire-and-forget.
  */
 
-const ITEM_IDS = DEMO_ITEMS.map((item) => item.itemId);
 const TICK_MS = 1000;
 const PERSIST_LAST_OBSERVED_EVERY_MS = 10_000;
+
+function isCorrectChoice(question: MockPaperQuestion, option: OptionLabel): boolean {
+  return question.options.some((candidate) => candidate.isCorrect && candidate.label === option);
+}
 
 export type MockSessionPhase = 'loading' | 'not_started' | 'in_progress' | 'finished';
 
 export interface UseMockSessionResult {
   phase: MockSessionPhase;
   session: MockSessionState | null;
+  /** The questions and exam format of the exam under way; null until one has started. */
+  paper: MockPaper | null;
   remainingSeconds: number;
   /**
    * Set once `phase` becomes 'finished' -- the results screen navigates to
@@ -51,7 +59,11 @@ export interface UseMockSessionResult {
    * screens genuinely share.
    */
   sessionId: number | null;
-  startSession: () => Promise<void>;
+  /** Set when an exam could not be started or reopened, in words for the candidate. */
+  error: string | null;
+  startSession: (kind: MockKind) => Promise<void>;
+  /** Ends the exam early, at the candidate's own request. */
+  submit: () => Promise<void>;
   selectOption: (itemId: number, option: OptionLabel) => Promise<void>;
   toggleFlag: (itemId: number) => Promise<void>;
   navigate: (itemId: number) => void;
@@ -60,6 +72,8 @@ export interface UseMockSessionResult {
 export function useMockSession(): UseMockSessionResult {
   const [phase, setPhase] = useState<MockSessionPhase>('loading');
   const [session, setSession] = useState<MockSessionState | null>(null);
+  const [paper, setPaper] = useState<MockPaper | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [sessionId, setSessionId] = useState<number | null>(null);
 
@@ -69,6 +83,11 @@ export function useMockSession(): UseMockSessionResult {
   const endAtRef = useRef<Date | null>(null);
   const lastObservedAtRef = useRef<Date | null>(null);
   const lastPersistedAtMsRef = useRef(0);
+  const questionsRef = useRef<ReadonlyMap<number, MockPaperQuestion>>(new Map());
+  const startingRef = useRef(false);
+  // The timer and the Submit button can both end the exam; only the first
+  // may, so the recorded end time is never overwritten.
+  const finishedRef = useRef(false);
 
   // The "latest ref" pattern from useReviewFlowKeyboard.ts: selectOption/
   // toggleFlag are async and need the *current* session state to read
@@ -83,10 +102,16 @@ export function useMockSession(): UseMockSessionResult {
 
   const finishSession = useCallback(async (occurredAt: Date) => {
     const id = sessionIdRef.current;
-    if (id === null) {
+    if (id === null || finishedRef.current) {
       return;
     }
-    await endLocalSession(id, occurredAt);
+    finishedRef.current = true;
+    try {
+      await endLocalSession(id, occurredAt);
+    } catch (cause) {
+      finishedRef.current = false;
+      throw cause;
+    }
     setPhase('finished');
     // Best-effort, fire-and-forget: rule 1 means the exam itself never
     // depends on this succeeding. A failed attempt just leaves the
@@ -95,56 +120,55 @@ export function useMockSession(): UseMockSessionResult {
     void syncPendingSessions();
   }, []);
 
+  const adopt = useCallback((running: RunningMock) => {
+    sessionIdRef.current = running.sessionId;
+    endAtRef.current = running.endAt;
+    lastObservedAtRef.current = running.lastObservedAt;
+    lastPersistedAtMsRef.current = running.lastObservedAt.getTime();
+    questionsRef.current = new Map(
+      running.paper.questions.map((question) => [question.itemId, question]),
+    );
+    setSessionId(running.sessionId);
+    setPaper(running.paper);
+    setSession(running.state);
+    setRemainingSeconds(computeRemainingSeconds(running.endAt, running.lastObservedAt));
+  }, []);
+
   // Mount: resume an in-progress session if one exists, purely from what's
   // persisted -- no separate "resume" code path, the same design already
   // proven at the logic level in session-repository.integration.test.ts.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const resumed = await loadLocalSessionForResume();
+      let running: RunningMock | null;
+      try {
+        running = await resumeMockExam(new Date());
+      } catch {
+        if (!cancelled) {
+          setError('Your exam could not be opened. Close the app and try again.');
+          setPhase('not_started');
+        }
+        return;
+      }
       if (cancelled) {
         return;
       }
-      if (!resumed) {
+      if (!running) {
         setPhase('not_started');
         return;
       }
 
-      sessionIdRef.current = resumed.sessionId;
-      setSessionId(resumed.sessionId);
-      endAtRef.current = resumed.endAt;
-      lastObservedAtRef.current = resumed.lastObservedAt;
-
-      let state = initMockSession(ITEM_IDS);
-      for (const progress of resumed.progress) {
-        if (progress.chosenOption !== null) {
-          state = applyMockSessionEvent(state, {
-            type: 'select_option',
-            itemId: progress.itemId,
-            option: progress.chosenOption,
-          });
-        }
-        if (progress.flagged) {
-          state = applyMockSessionEvent(state, { type: 'toggle_flag', itemId: progress.itemId });
-        }
-      }
-
-      const effectiveNow = computeEffectiveNow(new Date(), resumed.lastObservedAt);
-      if (hasExpired(resumed.endAt, effectiveNow)) {
-        setSession(applyMockSessionEvent(state, { type: 'expire' }));
-        setRemainingSeconds(0);
-        await finishSession(effectiveNow);
+      adopt(running);
+      if (running.expired) {
+        await finishSession(running.lastObservedAt);
         return;
       }
-
-      setSession(state);
-      setRemainingSeconds(computeRemainingSeconds(resumed.endAt, effectiveNow));
       setPhase('in_progress');
     })();
     return () => {
       cancelled = true;
     };
-  }, [finishSession]);
+  }, [adopt, finishSession]);
 
   // The ticking display, and the periodic lastObservedAt ratchet write that
   // makes a force-close mid-exam resumable without losing spent time.
@@ -183,86 +207,103 @@ export function useMockSession(): UseMockSessionResult {
     return () => clearInterval(interval);
   }, [phase, finishSession]);
 
-  const startSession = useCallback(async () => {
-    const startedAt = new Date();
-    const endAt = computeSessionEndAt(startedAt, DEMO_DURATION_MINUTES);
-    const clientSessionId = generateSyncId(Math.random);
-    const newSessionId = await startLocalSession(
-      startedAt,
-      endAt,
-      clientSessionId,
-      DEMO_EXAM_CONFIG_ID,
-      'mock',
-    );
+  const startSession = useCallback(
+    async (kind: MockKind) => {
+      // A second tap while the first is still preparing must not open two exams.
+      if (startingRef.current || sessionIdRef.current !== null) {
+        return;
+      }
+      startingRef.current = true;
+      setError(null);
+      try {
+        adopt(await startMockExam(kind, () => new Date(), Math.random));
+        setPhase('in_progress');
+      } catch {
+        setError('The exam could not be started. Please try again.');
+      } finally {
+        startingRef.current = false;
+      }
+    },
+    [adopt],
+  );
 
-    sessionIdRef.current = newSessionId;
-    setSessionId(newSessionId);
-    endAtRef.current = endAt;
-    lastObservedAtRef.current = startedAt;
-    lastPersistedAtMsRef.current = startedAt.getTime();
-
-    setSession(initMockSession(ITEM_IDS));
-    setRemainingSeconds(computeRemainingSeconds(endAt, startedAt));
-    setPhase('in_progress');
-  }, []);
+  const submit = useCallback(async () => {
+    const lastObservedAt = lastObservedAtRef.current;
+    if (!lastObservedAt) {
+      return;
+    }
+    await finishSession(computeEffectiveNow(new Date(), lastObservedAt));
+  }, [finishSession]);
 
   const selectOption = useCallback(async (itemId: number, option: OptionLabel) => {
     const sessionId = sessionIdRef.current;
     const current = sessionStateRef.current;
-    if (sessionId === null || !current) {
+    const question = questionsRef.current.get(itemId);
+    if (sessionId === null || !current || !question || finishedRef.current) {
       return;
     }
     const flagged = current.progress[itemId]?.flagged ?? false;
-    const item = findDemoItem(itemId);
-    const isCorrect = option === item.options.find((candidate) => candidate.isCorrect)?.label;
     // Committed to local storage first; the reducer only advances once that
     // write has actually resolved.
     await recordLocalProgressEvent(
       sessionId,
       itemId,
-      item.subjectId,
+      question.subjectId,
       option,
-      isCorrect,
+      isCorrectChoice(question, option),
       flagged,
       new Date(),
       generateSyncId(Math.random),
     );
     setSession((latest) =>
-      latest ? applyMockSessionEvent(latest, { type: 'select_option', itemId, option }) : latest,
+      latest && !latest.expired
+        ? applyMockSessionEvent(latest, { type: 'select_option', itemId, option }) : latest,
     );
   }, []);
 
   const toggleFlag = useCallback(async (itemId: number) => {
     const sessionId = sessionIdRef.current;
     const current = sessionStateRef.current;
-    if (sessionId === null || !current) {
+    const question = questionsRef.current.get(itemId);
+    if (sessionId === null || !current || !question || finishedRef.current) {
       return;
     }
     const chosenOption = current.progress[itemId]?.selectedOption ?? null;
     const nextFlagged = !(current.progress[itemId]?.flagged ?? false);
-    const item = findDemoItem(itemId);
-    const isCorrect =
-      chosenOption === null ? null : chosenOption === item.options.find((candidate) => candidate.isCorrect)?.label;
     await recordLocalProgressEvent(
       sessionId,
       itemId,
-      item.subjectId,
+      question.subjectId,
       chosenOption,
-      isCorrect,
+      chosenOption === null ? null : isCorrectChoice(question, chosenOption),
       nextFlagged,
       new Date(),
       generateSyncId(Math.random),
     );
     setSession((latest) =>
-      latest ? applyMockSessionEvent(latest, { type: 'toggle_flag', itemId }) : latest,
+      latest && !latest.expired
+        ? applyMockSessionEvent(latest, { type: 'toggle_flag', itemId }) : latest,
     );
   }, []);
 
   const navigate = useCallback((itemId: number) => {
     setSession((current) =>
-      current ? applyMockSessionEvent(current, { type: 'navigate', itemId }) : current,
+      current && !current.expired
+        ? applyMockSessionEvent(current, { type: 'navigate', itemId }) : current,
     );
   }, []);
 
-  return { phase, session, remainingSeconds, sessionId, startSession, selectOption, toggleFlag, navigate };
+  return {
+    phase,
+    session,
+    paper,
+    remainingSeconds,
+    sessionId,
+    error,
+    startSession,
+    submit,
+    selectOption,
+    toggleFlag,
+    navigate,
+  };
 }

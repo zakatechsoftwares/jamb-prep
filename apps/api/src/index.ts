@@ -21,6 +21,7 @@ import {
   listSubjectCombinations,
   listSubjects,
   loadActiveExamConfigId,
+  loadMockBlueprintForUser,
   loadSessionForResume,
   loadSketchPhoto,
   loadSubjectPack,
@@ -204,6 +205,7 @@ const app = createApp({
     listSubjectCombinations: () => listSubjectCombinations(),
     selectSubjectCombination: (candidateUserId, input) =>
       setCandidateSubjectCombination(candidateUserId, input.subjectCombinationId),
+    loadMockBlueprint: (candidateUserId) => loadMockBlueprintForUser(candidateUserId),
   },
 });
 

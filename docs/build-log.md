@@ -2654,3 +2654,35 @@ fix and passed afterward. The mobile demo now says MOCK CBT RESULT.
 
 Lint, typecheck, all 1,403 tests against a disposable jamb_prep_test database,
 and the Android Expo export passed.
+
+## T3: the real Mock exam (2026-12-25, `claude/T3-real-mock`)
+
+The Mock exam no longer depends on the 20-question fixture. A candidate gets
+a full paper for their own course, built offline from downloaded questions
+to the active `exam_configs` blueprint. Approved by the owner before
+building: the selection rules (tests shown first), locking the full mock
+when any subject is short, and keeping the fixture as a labelled Demo.
+
+- **Shared:** `mock-paper-policy.ts` (readiness and selection),
+  `countMockProgress`, `topicId` on pack items.
+- **Server:** `GET /candidate/mock-blueprint`; `scoreSession` now uses the
+  session's own exam config. No migration.
+- **Mobile:** saved papers, blueprint and server scores; a Submit button
+  (before this, an exam could only end by running out of time); a briefing
+  screen that shows what is missing; results marked provisional until the
+  server confirms them. An older install's downloaded questions are dropped
+  and fetched again, because they carry no topic. Answers are untouched.
+
+The release-gating scenario now has an automated test: 180 questions, 100
+answered, force-closed at minute 70, every local question replaced on
+relaunch, resumed with the same paper, answers and time.
+
+Final gate: typecheck and lint clean, 1,446 tests passing (with T1 merged), and `expo export
+--platform android` succeeds. The new route was also called on a running
+API against a seeded local database.
+
+**Not done:** no run on a physical phone. No course can unlock the full mock
+yet: at the last recorded count, Use of English was short and three electives
+had no approved questions.
+**Found, not fixed:** Practice shows a question that has a diagram without
+drawing it.

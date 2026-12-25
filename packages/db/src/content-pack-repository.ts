@@ -17,6 +17,7 @@ import { APPROVED_STATUSES } from './content-dashboard-repository';
 interface SubjectPackItemRow {
   item_id: number;
   item_version: number;
+  topic_id: number;
   stem: string;
   explanation: string;
   method_steps: string[];
@@ -29,6 +30,7 @@ interface SubjectPackItemRow {
 
 export interface SubjectPackItemData {
   itemId: number;
+  topicId: number;
   stem: string;
   explanation: string;
   methodSteps: string[];
@@ -47,7 +49,7 @@ export interface SubjectPackData {
 }
 
 function itemsQuery(): string {
-  return `SELECT i.id AS item_id, i.version AS item_version, i.stem, i.explanation, i.method_steps,
+  return `SELECT i.id AS item_id, i.version AS item_version, i.topic_id, i.stem, i.explanation, i.method_steps,
                  i.cognitive_level, i.expected_time_seconds,
                  COALESCE(
                    (SELECT json_agg(json_build_object(
@@ -67,6 +69,7 @@ function itemsQuery(): string {
 function toItemData(row: SubjectPackItemRow): SubjectPackItemData {
   return {
     itemId: row.item_id,
+    topicId: row.topic_id,
     stem: row.stem,
     explanation: row.explanation,
     methodSteps: row.method_steps,

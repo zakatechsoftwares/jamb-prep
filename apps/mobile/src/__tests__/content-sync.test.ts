@@ -11,12 +11,17 @@ vi.mock('../lib/database', () => ({
   loadLocalCandidate: vi.fn(),
   loadLocalContentVersion: vi.fn(),
   saveActiveExamConfigId: vi.fn(),
+  saveLocalMockBlueprint: vi.fn(),
   saveSubjectPack: vi.fn(),
 }));
 
 vi.mock('../lib/content-pack-api-client', () => ({
   listAvailablePacks: vi.fn(),
   downloadPack: vi.fn(),
+}));
+
+vi.mock('../lib/subject-combination-api-client', () => ({
+  fetchMockBlueprint: vi.fn(),
 }));
 
 afterEach(() => {
@@ -117,5 +122,27 @@ describe('downloadAvailablePacks', () => {
 
     const { downloadAvailablePacks } = await import('../lib/content-sync');
     await expect(downloadAvailablePacks()).resolves.toBeUndefined();
+  });
+
+  it('saves the exam blueprint, and still downloads packs when that fetch fails', async () => {
+    const database = await import('../lib/database');
+    const apiClient = await import('../lib/content-pack-api-client');
+    const combinations = await import('../lib/subject-combination-api-client');
+    vi.mocked(database.loadLocalCandidate).mockResolvedValue(CANDIDATE);
+    vi.mocked(apiClient.listAvailablePacks).mockResolvedValue({ activeExamConfigId: 7, packs: [] });
+    const saved = {
+      subjectCombinationId: 4,
+      blueprint: { examConfigId: 7, totalDurationMinutes: 30, totalMarks: 100, subjects: [] },
+    };
+    vi.mocked(combinations.fetchMockBlueprint).mockResolvedValueOnce(saved);
+
+    const { downloadAvailablePacks } = await import('../lib/content-sync');
+    await downloadAvailablePacks();
+    expect(database.saveLocalMockBlueprint).toHaveBeenCalledWith(saved);
+
+    vi.mocked(combinations.fetchMockBlueprint).mockRejectedValueOnce(new Error('network error'));
+    await downloadAvailablePacks();
+    expect(database.saveLocalMockBlueprint).toHaveBeenCalledTimes(1);
+    expect(database.saveActiveExamConfigId).toHaveBeenCalledTimes(2);
   });
 });
