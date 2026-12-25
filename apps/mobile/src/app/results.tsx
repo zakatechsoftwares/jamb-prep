@@ -101,7 +101,7 @@ export default function ResultsScreen() {
       <View style={styles.heroCard}>
         <View style={styles.badgeRow}>
           <View style={styles.examTag}>
-            <Text style={styles.examTagText}>OFFICIAL CBT SIMULATION RESULT</Text>
+            <Text style={styles.examTagText}>MOCK CBT RESULT</Text>
           </View>
         </View>
 

@@ -2645,6 +2645,16 @@ run: `apps/admin` 246/246, `apps/mobile` 33/33, `packages/db` 284/284,
 `apps/api` 162/162, `tools/item-gen` 62/62, `tools/sync-to-production`
 3/3 (new package) — 790/790 total, no flakes this run.
 
+## 2026-12-25 — T1 admin proxy and mock result label
+
+The admin proxy now forwards the illustration ticket list and nested actions.
+A regression test checks each literal API prefix in the client against the
+rewrite source and destination. It failed on illustration tickets before the
+fix and passed afterward. The mobile demo now says MOCK CBT RESULT.
+
+Lint, typecheck, all 1,403 tests against a disposable jamb_prep_test database,
+and the Android Expo export passed.
+
 ## T3: the real Mock exam (2026-12-25, `claude/T3-real-mock`)
 
 The Mock exam no longer depends on the 20-question fixture. A candidate gets
@@ -2667,11 +2677,12 @@ The release-gating scenario now has an automated test: 180 questions, 100
 answered, force-closed at minute 70, every local question replaced on
 relaunch, resumed with the same paper, answers and time.
 
-Final gate: typecheck and lint clean, 1,445 tests passing, and `expo export
+Final gate: typecheck and lint clean, 1,446 tests passing (with T1 merged), and `expo export
 --platform android` succeeds. The new route was also called on a running
 API against a seeded local database.
 
 **Not done:** no run on a physical phone. No course can unlock the full mock
-yet, because no subject has enough approved questions.
+yet: at the last recorded count, Use of English was short and three electives
+had no approved questions.
 **Found, not fixed:** Practice shows a question that has a diagram without
 drawing it.
