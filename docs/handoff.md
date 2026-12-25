@@ -19,10 +19,10 @@ they are merged and logged.
 
 ## Locks
 
-| Lock                                         | Held by |
-| -------------------------------------------- | ------- |
-| New database migration (next number: `0024`) | free    |
-| `packages/shared/src/index.ts`               | free    |
+| Lock                                         | Held by    |
+| -------------------------------------------- | ---------- |
+| New database migration (next number: `0024`) | free       |
+| `packages/shared/src/index.ts`               | Claude, T3 |
 
 ## Tasks, in order
 
@@ -33,7 +33,7 @@ the repo owner confirms them.
 | --- | ---------------------------------------- | ------ | -------- | ---------------------------- | ------- |
 | T1  | Two small fixes                          | Codex  | Claude   | none                         | todo    |
 | T2  | Full syllabus as data                    | Codex  | Claude   | official syllabus from owner | blocked |
-| T3  | Real Mock exam from downloaded questions | Claude | Codex    | none                         | todo    |
+| T3  | Real Mock exam from downloaded questions | Claude | Codex    | none                         | doing   |
 | T4  | Post-mock review screen                  | Codex  | Claude   | T3                           | todo    |
 | T5  | Weak-topic analytics                     | Claude | Codex    | T3                           | todo    |
 | T6  | Secure candidate sign-in and restore     | Claude | Codex    | owner picks a method         | blocked |
