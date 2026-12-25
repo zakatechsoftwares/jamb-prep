@@ -2,6 +2,9 @@
 
 Persistent context for Claude Code. Read this before any task in this repo.
 
+Codex (ChatGPT) also works on this repo. Follow `AGENTS.md` for how the two
+agents share work, and check `docs/handoff.md` before starting any task.
+
 ## What we are building
 
 An offline-first JAMB UTME preparation app: mobile client (React Native/Expo,
